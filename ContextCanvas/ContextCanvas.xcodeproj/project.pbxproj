@@ -1,0 +1,248 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A10000000000000000000001 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000101 /* App.swift */; };
+		A10000000000000000000002 /* CanvasView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000102 /* CanvasView.swift */; };
+		A10000000000000000000003 /* BridgeController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000103 /* BridgeController.swift */; };
+		A10000000000000000000004 /* canvas.html in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000104 /* canvas.html */; };
+		A10000000000000000000005 /* FileWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000105 /* FileWatcher.swift */; };
+		A10000000000000000000006 /* TerminalController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000106 /* TerminalController.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		A10000000000000000000100 /* ContextCanvas.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ContextCanvas.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000101 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
+		A10000000000000000000102 /* CanvasView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasView.swift; sourceTree = "<group>"; };
+		A10000000000000000000103 /* BridgeController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BridgeController.swift; sourceTree = "<group>"; };
+		A10000000000000000000104 /* canvas.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = canvas.html; sourceTree = "<group>"; };
+		A10000000000000000000105 /* FileWatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileWatcher.swift; sourceTree = "<group>"; };
+		A10000000000000000000106 /* TerminalController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalController.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		A10000000000000000000201 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		A10000000000000000000300 = {
+			isa = PBXGroup;
+			children = (
+				A10000000000000000000301 /* ContextCanvas */,
+				A10000000000000000000302 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		A10000000000000000000301 /* ContextCanvas */ = {
+			isa = PBXGroup;
+			children = (
+				A10000000000000000000101 /* App.swift */,
+				A10000000000000000000102 /* CanvasView.swift */,
+				A10000000000000000000103 /* BridgeController.swift */,
+				A10000000000000000000105 /* FileWatcher.swift */,
+				A10000000000000000000106 /* TerminalController.swift */,
+				A10000000000000000000303 /* Resources */,
+			);
+			path = ContextCanvas;
+			sourceTree = "<group>";
+		};
+		A10000000000000000000302 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				A10000000000000000000100 /* ContextCanvas.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		A10000000000000000000303 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				A10000000000000000000104 /* canvas.html */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		A10000000000000000000400 /* ContextCanvas */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A10000000000000000000600 /* Build configuration list for PBXNativeTarget "ContextCanvas" */;
+			buildPhases = (
+				A10000000000000000000202 /* Sources */,
+				A10000000000000000000201 /* Frameworks */,
+				A10000000000000000000203 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ContextCanvas;
+			productName = ContextCanvas;
+			productReference = A10000000000000000000100 /* ContextCanvas.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A10000000000000000000500 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 1500;
+				TargetAttributes = {
+					A10000000000000000000400 = {
+						CreatedOnToolsVersion = 15.0;
+					};
+				};
+			};
+			buildConfigurationList = A10000000000000000000601 /* Build configuration list for PBXProject "ContextCanvas" */;
+			compatibilityVersion = "Xcode 15.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = A10000000000000000000300;
+			productRefGroup = A10000000000000000000302 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				A10000000000000000000400 /* ContextCanvas */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		A10000000000000000000203 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000000000000000000004 /* canvas.html in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		A10000000000000000000202 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000000000000000000001 /* App.swift in Sources */,
+				A10000000000000000000002 /* CanvasView.swift in Sources */,
+				A10000000000000000000003 /* BridgeController.swift in Sources */,
+				A10000000000000000000005 /* FileWatcher.swift in Sources */,
+				A10000000000000000000006 /* TerminalController.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		A10000000000000000000700 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		A10000000000000000000701 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		A10000000000000000000702 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+					DEVELOPMENT_TEAM = "";
+					ENABLE_APP_INTENTS_METADATA_GENERATION = NO;
+					ENABLE_APP_SANDBOX = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Context Canvas";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 1.0;
+					PRODUCT_BUNDLE_IDENTIFIER = com.contextcanvas.app;
+					PRODUCT_NAME = "Context Canvas";
+				SDKROOT = macosx;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		A10000000000000000000703 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+					DEVELOPMENT_TEAM = "";
+					ENABLE_APP_INTENTS_METADATA_GENERATION = NO;
+					ENABLE_APP_SANDBOX = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Context Canvas";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 1.0;
+					PRODUCT_BUNDLE_IDENTIFIER = com.contextcanvas.app;
+					PRODUCT_NAME = "Context Canvas";
+				SDKROOT = macosx;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A10000000000000000000600 /* Build configuration list for PBXNativeTarget "ContextCanvas" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A10000000000000000000702 /* Debug */,
+				A10000000000000000000703 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A10000000000000000000601 /* Build configuration list for PBXProject "ContextCanvas" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A10000000000000000000700 /* Debug */,
+				A10000000000000000000701 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = A10000000000000000000500 /* Project object */;
+}

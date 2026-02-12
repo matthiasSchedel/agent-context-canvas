@@ -1,0 +1,36 @@
+# Local env files
+.env.local
+.env.local.
+.env
+.env.*
+
+# macOS
+.DS_Store
+
+# Swift Package Manager
+.build/
+.swiftpm/
+.index-build/
+.sourcekit-lsp/
+Packages/
+Package.pins
+Package.resolved
+
+# Xcode user and build artifacts
+DerivedData/
+.DerivedData/
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+*.moved-aside
+
+# Test / build outputs
+*.xcresult
+*.profdata
+*.gcda
+*.gcno
+
+# Local runtime/project data
+ContextCanvas/.build/
+ContextCanvas/.canvas/
+ContextCanvas/NewTestProject/

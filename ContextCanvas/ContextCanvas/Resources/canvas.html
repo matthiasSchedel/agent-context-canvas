@@ -1,0 +1,2390 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Context Canvas</title>
+        <link
+            rel="stylesheet"
+            href="https://unpkg.com/tldraw@2.2.0/tldraw.css"
+        />
+        <style>
+            html,
+            body,
+            #app {
+                margin: 0;
+                width: 100%;
+                height: 100%;
+                overflow: hidden;
+            }
+            .tlui-menu-zone,
+            .tlui-minimap,
+            .tlui-navigation-panel,
+            .tlui-help-menu,
+            .tlui-page-menu,
+            .tlui-style-panel,
+            .tlui-actions-menu,
+            .tlui-zoom-menu {
+                display: none !important;
+            }
+            .ctx-menu {
+                position: fixed;
+                z-index: 9999;
+                display: none;
+                min-width: 200px;
+                border: 1px solid #d8dce2;
+                border-radius: 8px;
+                background: #fff;
+                box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
+                padding: 6px;
+            }
+            .ctx-menu button {
+                width: 100%;
+                border: 0;
+                background: transparent;
+                text-align: left;
+                padding: 8px 10px;
+                border-radius: 6px;
+                font-size: 12px;
+            }
+            .ctx-menu button:hover {
+                background: #f2f5f8;
+            }
+            @media (prefers-color-scheme: dark) {
+                .ctx-menu {
+                    border-color: #39414b;
+                    background: #20262f;
+                    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.4);
+                }
+                .ctx-menu button {
+                    color: #e5e7eb;
+                }
+                .ctx-menu button:hover {
+                    background: #2f3844;
+                }
+            }
+            .node-pulse {
+                box-shadow: 0 0 0 2px rgba(44, 197, 94, 0.45) !important;
+            }
+            .node-selected-glow {
+                box-shadow: 0 0 0 4px rgba(74, 144, 217, 0.3) !important;
+            }
+            .ctx-hidden-shape {
+                display: none !important;
+                pointer-events: none !important;
+            }
+        </style>
+    </head>
+    <body>
+        <div id="app"></div>
+        <div id="ctx-menu" class="ctx-menu"></div>
+        <script type="module">
+            import React from "https://esm.sh/react@18.2.0";
+            import { createRoot } from "https://esm.sh/react-dom@18.2.0/client";
+            import {
+                T,
+                Tldraw,
+                BaseBoxShapeUtil,
+                HTMLContainer,
+                createShapeId,
+            } from "https://esm.sh/tldraw@2.2.0?deps=react@18.2.0,react-dom@18.2.0";
+
+            const WIDTH = 240;
+            const DOUBLE_WIDTH = WIDTH * 2;
+            const NOTE_WIDTH = 200;
+            const NOTE_HEIGHT = 150;
+            const GROUP_SHAPE = "group-node";
+            const DIR_LABEL_PREFIX = "dir_label_";
+            const MAX_LINES = 12;
+            const NODE_SHAPES = ["file-node"];
+            const SHAPE_TO_NODE = {
+                "file-node": "file",
+            };
+            const NODE_TO_SHAPE = {
+                file: "file-node",
+            };
+
+            let editor = null;
+            let selectionKey = "";
+            let workspaceKey = "";
+            let listenersInstalled = false;
+            let menu = null;
+            let filterTerms = [];
+            const visibility = {
+                files: true,
+                notes: false,
+                agentOutputs: false,
+            };
+            const prefersDarkMode = () =>
+                window.matchMedia &&
+                window.matchMedia("(prefers-color-scheme: dark)").matches;
+            const notePalette = {
+                yellow: {
+                    lightBg: "#FFF9C4",
+                    lightBorder: "#e7df9a",
+                    lightText: "#4f4a22",
+                    darkBg: "#454026",
+                    darkBorder: "#6d6845",
+                    darkText: "#f6efc6",
+                },
+                blue: {
+                    lightBg: "#BBDEFB",
+                    lightBorder: "#95bde0",
+                    lightText: "#1f3e5a",
+                    darkBg: "#233446",
+                    darkBorder: "#3a5772",
+                    darkText: "#d9ebfb",
+                },
+                green: {
+                    lightBg: "#C8E6C9",
+                    lightBorder: "#9dc8a0",
+                    lightText: "#23442a",
+                    darkBg: "#253b28",
+                    darkBorder: "#3e5f43",
+                    darkText: "#dff2e0",
+                },
+                pink: {
+                    lightBg: "#F8BBD0",
+                    lightBorder: "#d99bb2",
+                    lightText: "#58293b",
+                    darkBg: "#4a2a36",
+                    darkBorder: "#6d4151",
+                    darkText: "#f8deea",
+                },
+                white: {
+                    lightBg: "#ffffff",
+                    lightBorder: "#d7d7d7",
+                    lightText: "#1f2937",
+                    darkBg: "#2a2f36",
+                    darkBorder: "#4b5563",
+                    darkText: "#e5e7eb",
+                },
+            };
+            const resolveNoteTheme = (colorName, dark) => {
+                const key = String(colorName || "yellow").toLowerCase();
+                const palette = notePalette[key] || notePalette.yellow;
+                return {
+                    background: dark ? palette.darkBg : palette.lightBg,
+                    border: dark ? palette.darkBorder : palette.lightBorder,
+                    text: dark ? palette.darkText : palette.lightText,
+                };
+            };
+
+            const countLines = (text) =>
+                text === "" ? 0 : (text || "").split("\n").length;
+            const maxLineLength = (text) =>
+                (text || "")
+                    .split("\n")
+                    .reduce(
+                        (max, line) => Math.max(max, String(line || "").length),
+                        0,
+                    );
+            const shouldUseDoubleWidth = (text, threshold = 96) =>
+                maxLineLength(text) >= threshold;
+            const autoExpandedWidth = (baseWidth, text, threshold = 96) =>
+                shouldUseDoubleWidth(text, threshold)
+                    ? baseWidth * 2
+                    : baseWidth;
+            const nodeHeight = (text) =>
+                46 + Math.max(1, Math.min(MAX_LINES, countLines(text))) * 16;
+            const preview = (text, totalLines = null) => {
+                const lines = (text || "").split("\n");
+                const shown = lines.slice(0, MAX_LINES);
+                const total =
+                    typeof totalLines === "number" ? totalLines : lines.length;
+                return {
+                    text: shown.join("\n"),
+                    moreCount: Math.max(0, total - shown.length),
+                };
+            };
+            const extensionForShape = (shape) => {
+                const hint = (shape.props.extensionHint || "")
+                    .toLowerCase()
+                    .replace(/^\./, "");
+                if (hint) return hint;
+                const bits = (shape.props.label || "").toLowerCase().split(".");
+                return bits.length > 1 ? bits[bits.length - 1] : "";
+            };
+            const headerColorForExt = (ext) => {
+                if (["rs", "go", "c", "h", "cpp", "cc"].includes(ext))
+                    return "#B0BEC5";
+                if (["js", "jsx", "ts", "tsx"].includes(ext)) return "#FFF176";
+                if (["py"].includes(ext)) return "#A5D6A7";
+                if (["md", "markdown"].includes(ext)) return "#CE93D8";
+                if (["json", "yaml", "yml", "toml", "ini", "env"].includes(ext))
+                    return "#FFCC02";
+                return "#E0E0E0";
+            };
+            const splitFrontMatter = (text) => {
+                const lines = (text || "").split("\n");
+                if (lines[0]?.trim() !== "---") {
+                    return { frontMatter: null, body: text || "" };
+                }
+                let i = 1;
+                while (i < lines.length && lines[i].trim() !== "---") i += 1;
+                if (i >= lines.length)
+                    return { frontMatter: null, body: text || "" };
+                return {
+                    frontMatter: lines.slice(0, i + 1).join("\n"),
+                    body: lines.slice(i + 1).join("\n"),
+                };
+            };
+            const parseSimpleFrontMatter = (text) => {
+                const split = splitFrontMatter(text || "");
+                const meta = {};
+                if (split.frontMatter) {
+                    const lines = split.frontMatter.split("\n").slice(1, -1);
+                    let currentListKey = null;
+                    lines.forEach((line) => {
+                        if (/^\s*-\s+/.test(line) && currentListKey) {
+                            const value = line.replace(/^\s*-\s+/, "").trim();
+                            if (!Array.isArray(meta[currentListKey])) {
+                                meta[currentListKey] = [];
+                            }
+                            meta[currentListKey].push(value);
+                            return;
+                        }
+                        const idx = line.indexOf(":");
+                        if (idx === -1) return;
+                        const key = line.slice(0, idx).trim();
+                        const value = line.slice(idx + 1).trim();
+                        if (value === "") {
+                            currentListKey = key;
+                            meta[key] = [];
+                        } else {
+                            currentListKey = null;
+                            meta[key] = value.replace(/^"(.*)"$/, "$1");
+                        }
+                    });
+                }
+                return { meta, body: split.body || text || "" };
+            };
+            const highlightInlineCode = (text) => {
+                const chunks = [];
+                const parts = String(text || "").split("`");
+                parts.forEach((part, index) => {
+                    if (index % 2 === 1) {
+                        chunks.push(
+                            React.createElement(
+                                "code",
+                                {
+                                    key: `c_${index}`,
+                                    style: {
+                                        fontFamily:
+                                            "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+                                        background: "rgba(120,120,120,0.16)",
+                                        borderRadius: 4,
+                                        padding: "0 4px",
+                                    },
+                                },
+                                part,
+                            ),
+                        );
+                    } else if (part) {
+                        chunks.push(part);
+                    }
+                });
+                return chunks.length
+                    ? chunks
+                    : React.createElement(React.Fragment, null, text || "");
+            };
+            const escapeHTML = (text) =>
+                String(text || "")
+                    .replace(/&/g, "&amp;")
+                    .replace(/</g, "&lt;")
+                    .replace(/>/g, "&gt;");
+            const csvPreviewData = (text) => {
+                const rows = (text || "")
+                    .split(/\r?\n/)
+                    .filter((line) => line.length > 0)
+                    .map((line) => line.split(","));
+                const headers = rows[0] || [];
+                const body = rows.slice(1);
+                const totalCols = headers.length;
+                const shownCols =
+                    totalCols > 6
+                        ? Math.min(5, totalCols)
+                        : Math.min(totalCols, 6);
+                const shownHeaders = headers.slice(0, shownCols);
+                const shownRows = body
+                    .slice(0, 10)
+                    .map((r) => r.slice(0, shownCols));
+                return {
+                    headers: shownHeaders,
+                    rows: shownRows,
+                    totalRows: body.length,
+                    totalCols,
+                    hiddenCols: Math.max(0, totalCols - shownCols),
+                };
+            };
+            const jsonPreviewParts = (text) => {
+                let source = "";
+                try {
+                    source = JSON.stringify(JSON.parse(text || "{}"), null, 2);
+                } catch {
+                    source = text || "";
+                }
+                const lines = source.split("\n");
+                const collapsed = lines.length > 20;
+                const shown = collapsed
+                    ? [...lines.slice(0, 5), "...", ...lines.slice(-5)]
+                    : lines;
+                return {
+                    shown,
+                    hidden: Math.max(0, lines.length - shown.length),
+                };
+            };
+            const newNodeId = () =>
+                globalThis.crypto?.randomUUID?.() ||
+                `${Date.now()}_${Math.random()}`;
+            const nodeShapes = () =>
+                editor
+                    ? editor
+                          .getCurrentPageShapes()
+                          .filter((shape) => NODE_SHAPES.includes(shape.type))
+                    : [];
+            const findNodeShape = (nodeId) =>
+                nodeShapes().find((shape) => shape.props.nodeId === nodeId);
+            const selectedNodeShapes = () =>
+                editor
+                    ? editor
+                          .getSelectedShapes()
+                          .filter((shape) => NODE_SHAPES.includes(shape.type))
+                    : [];
+            const selectedNodeContexts = () =>
+                selectedNodeShapes()
+                    .filter(
+                        (shape) =>
+                            shape.props.nodeId && SHAPE_TO_NODE[shape.type],
+                    )
+                    .map((shape) => ({
+                        id: shape.props.nodeId,
+                        type: SHAPE_TO_NODE[shape.type],
+                        label: shape.props.label || "",
+                        content: shape.props.content || "",
+                        filePath: shape.props.filePath || "",
+                        x: shape.x,
+                        y: shape.y,
+                        w: shape.props.w || WIDTH,
+                        h:
+                            shape.props.h ||
+                            nodeHeight(shape.props.content || ""),
+                    }));
+            const escapeAttr = (value) =>
+                String(value || "")
+                    .replace(/\\/g, "\\\\")
+                    .replace(/"/g, '\\"');
+            const findNodeRootEl = (shape) => {
+                const nodeId = escapeAttr(shape?.props?.nodeId || "");
+                if (!nodeId || !editor) return null;
+                const container = editor.getContainer();
+                return container.querySelector(
+                    `[data-node-root="true"][data-node-id="${nodeId}"]`,
+                );
+            };
+            const nodeShapeFromTarget = (target) => {
+                const el = target?.closest?.("[data-shape-id]");
+                const shapeId = el?.getAttribute?.("data-shape-id");
+                const shape =
+                    shapeId && editor?.getShape
+                        ? editor.getShape(shapeId)
+                        : null;
+                if (
+                    !shape ||
+                    (!NODE_SHAPES.includes(shape.type) &&
+                        shape.type !== GROUP_SHAPE)
+                ) {
+                    return null;
+                }
+                return shape;
+            };
+            const timeLabel = () =>
+                new Date().toLocaleTimeString([], {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                });
+            const nodeCenter = (shape) => ({
+                x: shape.x + (shape.props.w || WIDTH) / 2,
+                y:
+                    shape.y +
+                    (shape.props.h || nodeHeight(shape.props.content || "")) /
+                        2,
+            });
+            const isShapeVisible = (shape) => {
+                if (!shape) return true;
+                if (shape.type === "file-node") return visibility.files;
+                if (shape.type === "note-node") return visibility.notes;
+                if (shape.type === "agent-output-node")
+                    return visibility.agentOutputs;
+                return true;
+            };
+
+            function showMenu(x, y, items) {
+                if (!menu || !items.length) return;
+                menu.innerHTML = "";
+                items.forEach((item) => {
+                    const btn = document.createElement("button");
+                    btn.textContent = item.label;
+                    btn.onclick = () => {
+                        hideMenu();
+                        item.action();
+                    };
+                    menu.appendChild(btn);
+                });
+                menu.style.left = `${Math.max(8, x)}px`;
+                menu.style.top = `${Math.max(8, y)}px`;
+                menu.style.display = "block";
+            }
+
+            function hideMenu() {
+                if (menu) menu.style.display = "none";
+            }
+
+            function sendContextAction(action, payload = {}) {
+                window.bridge.send({
+                    type: "contextAction",
+                    payload: { action, ...payload },
+                });
+            }
+
+            function renderBaseNode(
+                shape,
+                style,
+                headerContent,
+                bodyText,
+                onHeaderDoubleClick,
+                bodyOptions = {},
+            ) {
+                const p = preview(bodyText, bodyOptions.totalLines);
+                const editable = !!bodyOptions.editable;
+                const rootStyle = {
+                    width: shape.props.w,
+                    height: shape.props.h,
+                    border: `1px solid ${style.border}`,
+                    borderRadius: 10,
+                    background: style.background,
+                    color: style.text,
+                    overflow: "hidden",
+                    boxSizing: "border-box",
+                    pointerEvents: "all",
+                    boxShadow: style.leftAccent
+                        ? `inset 4px 0 0 ${style.leftAccent}`
+                        : "none",
+                    opacity: bodyOptions.opacity ?? 1,
+                    transition: "opacity 120ms ease, box-shadow 500ms ease",
+                };
+
+                return React.createElement(
+                    HTMLContainer,
+                    {
+                        "data-node-root": "true",
+                        "data-node-id": shape.props.nodeId || "",
+                        style: rootStyle,
+                        onContextMenu: (e) => openNodeContextMenu(e, shape),
+                    },
+                    React.createElement(
+                        "div",
+                        {
+                            style: {
+                                background: style.header,
+                                padding: "8px 10px",
+                                fontWeight: 600,
+                                fontSize: 12,
+                                overflow: "hidden",
+                                textOverflow: "ellipsis",
+                                borderBottom: `1px solid ${style.border}`,
+                                cursor: onHeaderDoubleClick
+                                    ? "text"
+                                    : "default",
+                                whiteSpace: bodyOptions.headerWrap
+                                    ? "normal"
+                                    : "nowrap",
+                            },
+                            onDoubleClick: (e) => {
+                                if (!onHeaderDoubleClick) return;
+                                e.stopPropagation();
+                                onHeaderDoubleClick(e);
+                            },
+                        },
+                        headerContent,
+                    ),
+                    React.createElement(
+                        "div",
+                        {
+                            style: {
+                                position: "relative",
+                                height: shape.props.h - 34,
+                                padding: "8px 10px",
+                                boxSizing: "border-box",
+                                fontFamily: style.monospace
+                                    ? "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace"
+                                    : "-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif",
+                                fontSize: 11,
+                                lineHeight: "16px",
+                                whiteSpace: "pre-wrap",
+                                overflow: "hidden",
+                                userSelect: "text",
+                                WebkitUserSelect: "text",
+                                cursor: editable ? "default" : "text",
+                            },
+                            onPointerDown: (e) => {
+                                e.stopPropagation();
+                            },
+                        },
+                        editable
+                            ? React.createElement("textarea", {
+                                  value: bodyText || "",
+                                  placeholder:
+                                      bodyOptions.placeholder || "Type...",
+                                  onChange: (e) =>
+                                      bodyOptions.onChange?.(e.target.value),
+                                  onPointerDown: (e) => {
+                                      e.stopPropagation();
+                                      e.currentTarget.focus();
+                                  },
+                                  onMouseDown: (e) => e.stopPropagation(),
+                                  onClick: (e) => e.stopPropagation(),
+                                  style: {
+                                      width: "100%",
+                                      height: "100%",
+                                      border: "none",
+                                      outline: "none",
+                                      resize: "none",
+                                      background: "transparent",
+                                      color: "inherit",
+                                      padding: 0,
+                                      margin: 0,
+                                      font: "inherit",
+                                      lineHeight: "inherit",
+                                      whiteSpace: "pre-wrap",
+                                  },
+                              })
+                            : bodyOptions.renderBody
+                              ? bodyOptions.renderBody
+                              : React.createElement(
+                                    React.Fragment,
+                                    null,
+                                    bodyOptions.notice
+                                        ? React.createElement(
+                                              "div",
+                                              {
+                                                  style: {
+                                                      marginBottom: 6,
+                                                      color: "#6b7280",
+                                                  },
+                                              },
+                                              bodyOptions.notice,
+                                          )
+                                        : null,
+                                    React.createElement(
+                                        "pre",
+                                        {
+                                            style: {
+                                                margin: 0,
+                                                font: "inherit",
+                                                lineHeight: "inherit",
+                                                whiteSpace: "pre-wrap",
+                                                userSelect: "text",
+                                                WebkitUserSelect: "text",
+                                            },
+                                        },
+                                        p.text,
+                                    ),
+                                    p.moreCount > 0
+                                        ? React.createElement(
+                                              "div",
+                                              {
+                                                  style: {
+                                                      marginTop: 4,
+                                                      color: "#6b7280",
+                                                  },
+                                              },
+                                              `... +${p.moreCount} more lines`,
+                                          )
+                                        : null,
+                                ),
+                    ),
+                );
+            }
+
+            class FileNodeUtil extends BaseBoxShapeUtil {
+                static type = "file-node";
+                static props = {
+                    nodeId: T.string,
+                    label: T.string,
+                    content: T.string,
+                    filePath: T.string,
+                    extensionHint: T.string,
+                    lineCount: T.number,
+                    status: T.string,
+                    subtitle: T.string,
+                    notice: T.string,
+                    pinned: T.boolean,
+                    w: T.number,
+                    h: T.number,
+                };
+
+                getDefaultProps() {
+                    return {
+                        nodeId: "",
+                        label: "Untitled",
+                        content: "",
+                        filePath: "",
+                        extensionHint: "",
+                        lineCount: 0,
+                        status: "normal",
+                        subtitle: "",
+                        notice: "",
+                        pinned: false,
+                        w: WIDTH,
+                        h: nodeHeight(""),
+                    };
+                }
+
+                component(shape) {
+                    const dark = prefersDarkMode();
+                    const ext = extensionForShape(shape);
+                    const status = shape.props.status || "normal";
+                    const lineCount = shape.props.lineCount || 0;
+                    const subtitle =
+                        shape.props.status === "missing"
+                            ? shape.props.subtitle || "(file deleted)"
+                            : "";
+                    const headerColor =
+                        status === "folder"
+                            ? dark
+                                ? "#2a313c"
+                                : "#e9eef3"
+                            : headerColorForExt(ext);
+                    const extensionBadge =
+                        shape.props.extensionHint || (ext ? `.${ext}` : "");
+                    const titleLine =
+                        status === "folder"
+                            ? shape.props.label || "Folder"
+                            : `${shape.props.label || "Untitled"} · ${lineCount} lines`;
+                    const header = React.createElement(
+                        "div",
+                        {
+                            style: {
+                                display: "flex",
+                                justifyContent: "space-between",
+                                alignItems: "flex-start",
+                                gap: 8,
+                            },
+                        },
+                        React.createElement(
+                            "div",
+                            {
+                                style: {
+                                    minWidth: 0,
+                                    flex: "1 1 auto",
+                                },
+                            },
+                            React.createElement(
+                                "div",
+                                {
+                                    style: {
+                                        whiteSpace: "nowrap",
+                                        overflow: "hidden",
+                                        textOverflow: "ellipsis",
+                                    },
+                                },
+                                titleLine,
+                            ),
+                            subtitle
+                                ? React.createElement(
+                                      "div",
+                                      {
+                                          style: {
+                                              marginTop: 2,
+                                              fontWeight: 500,
+                                              fontSize: 11,
+                                              color: "#b91c1c",
+                                          },
+                                      },
+                                      subtitle,
+                                  )
+                                : null,
+                        ),
+                        shape.props.pinned
+                            ? React.createElement(
+                                  "span",
+                                  {
+                                      style: {
+                                          flex: "0 0 auto",
+                                          fontSize: 12,
+                                      },
+                                  },
+                                  "📌",
+                              )
+                            : null,
+                        extensionBadge && status !== "folder"
+                            ? React.createElement(
+                                  "span",
+                                  {
+                                      style: {
+                                          flex: "0 0 auto",
+                                          border: "1px solid #d1d5db",
+                                          borderRadius: 999,
+                                          padding: "1px 6px",
+                                          fontSize: 10,
+                                          color: "#6b7280",
+                                          background: "#fff",
+                                      },
+                                  },
+                                  extensionBadge,
+                              )
+                            : null,
+                    );
+
+                    return renderBaseNode(
+                        shape,
+                        {
+                            border:
+                                shape.props.status === "missing"
+                                    ? dark
+                                        ? "#6f2f2f"
+                                        : "#f3b3b3"
+                                    : dark
+                                      ? "#414853"
+                                      : "#e0e0e0",
+                            background: dark ? "#1f242c" : "#f8f9fa",
+                            header: headerColor,
+                            text: dark ? "#e5e7eb" : "#1f2937",
+                            monospace: true,
+                        },
+                        header,
+                        shape.props.content,
+                        () => {
+                            if (status === "folder") {
+                                sendContextAction("openFolderInSidebar", {
+                                    relativePath: shape.props.filePath,
+                                });
+                            } else {
+                                sendContextAction("openFile", {
+                                    id: shape.props.nodeId,
+                                    filePath: shape.props.filePath,
+                                });
+                            }
+                        },
+                        {
+                            totalLines: shape.props.lineCount,
+                            notice: shape.props.notice,
+                            headerWrap: true,
+                        },
+                    );
+                }
+
+                indicator(shape) {
+                    return React.createElement("rect", {
+                        width: shape.props.w,
+                        height: shape.props.h,
+                        rx: 10,
+                        ry: 10,
+                    });
+                }
+            }
+
+            class SnippetNodeUtil extends BaseBoxShapeUtil {
+                static type = "snippet-node";
+                static props = {
+                    nodeId: T.string,
+                    label: T.string,
+                    content: T.string,
+                    w: T.number,
+                    h: T.number,
+                };
+
+                getDefaultProps() {
+                    return {
+                        nodeId: "",
+                        label: "Snippet",
+                        content: "",
+                        w: WIDTH,
+                        h: nodeHeight(""),
+                    };
+                }
+
+                component(shape) {
+                    const dark = prefersDarkMode();
+                    return renderBaseNode(
+                        shape,
+                        {
+                            border: dark ? "#625941" : "#ddd4bf",
+                            background: dark ? "#2d2a20" : "#fffef7",
+                            header: dark ? "#393424" : "#f6f0dd",
+                            text: dark ? "#f3ebcf" : "#2f2a1e",
+                            monospace: true,
+                            fade: "linear-gradient(to bottom, rgba(255,254,247,0), rgba(255,254,247,1))",
+                        },
+                        `Snippet: ${shape.props.label || "Untitled"}`,
+                        shape.props.content,
+                        (e) => renameSnippet(shape, e.clientX, e.clientY),
+                        {
+                            editable: true,
+                            placeholder: "Type snippet...",
+                            onChange: (nextValue) => {
+                                editor.updateShape({
+                                    id: shape.id,
+                                    type: "snippet-node",
+                                    props: {
+                                        ...shape.props,
+                                        content: nextValue,
+                                        h: nodeHeight(nextValue),
+                                    },
+                                });
+                                sendNodesUpdated();
+                            },
+                        },
+                    );
+                }
+
+                indicator(shape) {
+                    return React.createElement("rect", {
+                        width: shape.props.w,
+                        height: shape.props.h,
+                        rx: 10,
+                        ry: 10,
+                    });
+                }
+            }
+
+            class AgentOutputNodeUtil extends BaseBoxShapeUtil {
+                static type = "agent-output-node";
+                static props = {
+                    nodeId: T.string,
+                    label: T.string,
+                    timestamp: T.string,
+                    content: T.string,
+                    w: T.number,
+                    h: T.number,
+                };
+
+                getDefaultProps() {
+                    return {
+                        nodeId: "",
+                        label: "Result",
+                        timestamp: timeLabel(),
+                        content: "",
+                        w: WIDTH,
+                        h: nodeHeight(""),
+                    };
+                }
+
+                component(shape) {
+                    const dark = prefersDarkMode();
+                    const stamp = shape.props.timestamp || timeLabel();
+                    return renderBaseNode(
+                        shape,
+                        {
+                            border: dark ? "#36506f" : "#c7d9ef",
+                            background: dark ? "#182433" : "#f2f8ff",
+                            header: dark ? "#1d2d41" : "#e8f1fb",
+                            text: dark ? "#dceafd" : "#1e2e42",
+                            monospace: true,
+                            leftAccent: "#4A90D9",
+                            fade: "linear-gradient(to bottom, rgba(242,248,255,0), rgba(242,248,255,1))",
+                        },
+                        `✦ Agent Output • ${stamp}`,
+                        shape.props.content,
+                    );
+                }
+
+                indicator(shape) {
+                    return React.createElement("rect", {
+                        width: shape.props.w,
+                        height: shape.props.h,
+                        rx: 10,
+                        ry: 10,
+                    });
+                }
+            }
+
+            class TaskNodeUtil extends BaseBoxShapeUtil {
+                static type = "task-node";
+                static props = {
+                    nodeId: T.string,
+                    label: T.string,
+                    content: T.string,
+                    missingDependencies: T.number,
+                    w: T.number,
+                    h: T.number,
+                };
+
+                getDefaultProps() {
+                    return {
+                        nodeId: "",
+                        label: "Task",
+                        content: "",
+                        missingDependencies: 0,
+                        w: 300,
+                        h: 220,
+                    };
+                }
+
+                component(shape) {
+                    const dark = prefersDarkMode();
+                    const parsed = parseSimpleFrontMatter(
+                        shape.props.content || "",
+                    );
+                    const meta = parsed.meta || {};
+                    const status = (meta.status || "pending").toLowerCase();
+                    const agent = meta.agent || "coder";
+                    const inputFiles = Array.isArray(meta.input_files)
+                        ? meta.input_files
+                        : [];
+                    const missingDependencies = Number(
+                        shape.props.missingDependencies || 0,
+                    );
+                    const lines = (parsed.body || "")
+                        .split("\n")
+                        .filter((line) => line.trim().length > 0);
+                    const title = lines[0] || shape.props.label || "Task";
+                    const previewLines = lines.slice(0, 4);
+                    const statusColor =
+                        status === "complete"
+                            ? "#16a34a"
+                            : status === "running"
+                              ? "#2563eb"
+                              : status === "failed"
+                                ? "#dc2626"
+                                : "#6b7280";
+
+                    return React.createElement(
+                        HTMLContainer,
+                        {
+                            "data-node-root": "true",
+                            "data-node-id": shape.props.nodeId || "",
+                            style: {
+                                width: shape.props.w,
+                                height: shape.props.h,
+                                border: `1px solid ${dark ? "#4b5563" : "#d1d5db"}`,
+                                borderRadius: 10,
+                                background: dark ? "#1f2937" : "#ffffff",
+                                color: dark ? "#e5e7eb" : "#111827",
+                                boxSizing: "border-box",
+                                padding: 10,
+                                pointerEvents: "all",
+                                overflow: "hidden",
+                            },
+                            onContextMenu: (e) => openNodeContextMenu(e, shape),
+                        },
+                        React.createElement(
+                            "div",
+                            {
+                                style: {
+                                    display: "flex",
+                                    justifyContent: "space-between",
+                                    alignItems: "center",
+                                    fontSize: 12,
+                                    fontWeight: 700,
+                                    marginBottom: 6,
+                                },
+                            },
+                            React.createElement(
+                                "div",
+                                {
+                                    style: {
+                                        overflow: "hidden",
+                                        textOverflow: "ellipsis",
+                                        whiteSpace: "nowrap",
+                                        maxWidth: 210,
+                                    },
+                                },
+                                `📋 ${title}`,
+                            ),
+                            missingDependencies > 0
+                                ? React.createElement(
+                                      "span",
+                                      {
+                                          style: {
+                                              color: "#f59e0b",
+                                              fontSize: 11,
+                                          },
+                                      },
+                                      `⚠ ${missingDependencies} missing`,
+                                  )
+                                : null,
+                            React.createElement(
+                                "span",
+                                {
+                                    style: {
+                                        color: statusColor,
+                                        fontWeight: 700,
+                                        fontSize: 11,
+                                    },
+                                },
+                                status.charAt(0).toUpperCase() +
+                                    status.slice(1),
+                            ),
+                        ),
+                        React.createElement(
+                            "div",
+                            {
+                                style: {
+                                    fontSize: 11,
+                                    color: dark ? "#9ca3af" : "#6b7280",
+                                    marginBottom: 8,
+                                },
+                            },
+                            `🔧 ${agent} · ${inputFiles.length} input files`,
+                        ),
+                        React.createElement(
+                            "div",
+                            {
+                                style: {
+                                    fontSize: 11,
+                                    lineHeight: "1.45",
+                                    marginBottom: 8,
+                                },
+                            },
+                            previewLines.map((line, index) =>
+                                React.createElement(
+                                    "div",
+                                    { key: `pv_${index}` },
+                                    line,
+                                ),
+                            ),
+                        ),
+                        inputFiles.length
+                            ? React.createElement(
+                                  "div",
+                                  {
+                                      style: {
+                                          fontSize: 10,
+                                          marginBottom: 8,
+                                          color: dark ? "#9ca3af" : "#6b7280",
+                                      },
+                                  },
+                                  "Input: ",
+                                  inputFiles.join(", "),
+                              )
+                            : null,
+                        React.createElement(
+                            "button",
+                            {
+                                style: {
+                                    marginTop: 4,
+                                    width: "100%",
+                                    borderRadius: 8,
+                                    border: "none",
+                                    background: dark ? "#2563eb" : "#1d4ed8",
+                                    color: "#fff",
+                                    fontSize: 12,
+                                    padding: "7px 10px",
+                                    cursor: "pointer",
+                                },
+                                onClick: (e) => {
+                                    e.stopPropagation();
+                                    window.bridge.send({
+                                        type: "runTaskNode",
+                                        payload: { id: shape.props.nodeId },
+                                    });
+                                },
+                            },
+                            "▶ Run Task",
+                        ),
+                    );
+                }
+
+                indicator(shape) {
+                    return React.createElement("rect", {
+                        width: shape.props.w,
+                        height: shape.props.h,
+                        rx: 10,
+                        ry: 10,
+                    });
+                }
+            }
+
+            class GroupNodeUtil extends BaseBoxShapeUtil {
+                static type = "group-node";
+                static props = {
+                    groupId: T.string,
+                    label: T.string,
+                    color: T.string,
+                    members: T.string,
+                    isAuto: T.boolean,
+                    w: T.number,
+                    h: T.number,
+                };
+
+                getDefaultProps() {
+                    return {
+                        groupId: "",
+                        label: "Group",
+                        color: "#BBDEFB",
+                        members: "",
+                        isAuto: false,
+                        w: 360,
+                        h: 220,
+                    };
+                }
+
+                component(shape) {
+                    const dark = prefersDarkMode();
+                    return React.createElement(
+                        HTMLContainer,
+                        {
+                            "data-node-root": "true",
+                            "data-node-id": shape.props.groupId || "",
+                            style: {
+                                width: shape.props.w,
+                                height: shape.props.h,
+                                boxSizing: "border-box",
+                                border: `1px solid ${shape.props.color || "#BBDEFB"}`,
+                                background: dark
+                                    ? "rgba(59,130,246,0.12)"
+                                    : "rgba(59,130,246,0.09)",
+                                borderRadius: 12,
+                                pointerEvents: "all",
+                                position: "relative",
+                            },
+                            onContextMenu: (e) => openNodeContextMenu(e, shape),
+                        },
+                        React.createElement(
+                            "div",
+                            {
+                                style: {
+                                    position: "absolute",
+                                    top: 8,
+                                    left: 10,
+                                    fontSize: 11,
+                                    fontWeight: 700,
+                                    color: dark ? "#bfdbfe" : "#1d4ed8",
+                                },
+                            },
+                            shape.props.label || "Group",
+                        ),
+                    );
+                }
+
+                indicator(shape) {
+                    return React.createElement("rect", {
+                        width: shape.props.w,
+                        height: shape.props.h,
+                        rx: 12,
+                        ry: 12,
+                    });
+                }
+            }
+
+            class NoteNodeUtil extends BaseBoxShapeUtil {
+                static type = "note-node";
+                static props = {
+                    nodeId: T.string,
+                    content: T.string,
+                    noteColor: T.string,
+                    w: T.number,
+                    h: T.number,
+                };
+
+                getDefaultProps() {
+                    return {
+                        nodeId: "",
+                        content: "",
+                        noteColor: "yellow",
+                        w: NOTE_WIDTH,
+                        h: NOTE_HEIGHT,
+                    };
+                }
+
+                component(shape) {
+                    const dark = prefersDarkMode();
+                    const noteTheme = resolveNoteTheme(
+                        shape.props.noteColor || "yellow",
+                        dark,
+                    );
+                    return React.createElement(
+                        HTMLContainer,
+                        {
+                            "data-node-root": "true",
+                            "data-node-id": shape.props.nodeId || "",
+                            style: {
+                                width: shape.props.w,
+                                height: shape.props.h,
+                                border: `1px solid ${noteTheme.border}`,
+                                borderRadius: 10,
+                                background: noteTheme.background,
+                                boxSizing: "border-box",
+                                padding: 10,
+                                pointerEvents: "all",
+                            },
+                            onContextMenu: (e) => openNodeContextMenu(e, shape),
+                        },
+                        React.createElement("textarea", {
+                            "data-note-id": shape.props.nodeId,
+                            value: shape.props.content,
+                            placeholder: "Type note...",
+                            onChange: (e) => {
+                                const next = e.target.value;
+                                editor.updateShape({
+                                    id: shape.id,
+                                    type: "note-node",
+                                    props: {
+                                        ...shape.props,
+                                        content: next,
+                                    },
+                                });
+                                sendNodesUpdated();
+                                window.bridge.send({
+                                    type: "updateNoteFile",
+                                    payload: {
+                                        id: shape.props.nodeId,
+                                        content: next,
+                                    },
+                                });
+                            },
+                            onPointerDown: (e) => e.stopPropagation(),
+                            onMouseDown: (e) => e.stopPropagation(),
+                            onClick: (e) => e.stopPropagation(),
+                            style: {
+                                width: "100%",
+                                height: "100%",
+                                border: "none",
+                                outline: "none",
+                                resize: "none",
+                                background: "transparent",
+                                color: noteTheme.text,
+                                fontSize: 13,
+                                lineHeight: "1.4",
+                                fontFamily:
+                                    "-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif",
+                            },
+                        }),
+                    );
+                }
+
+                indicator(shape) {
+                    return React.createElement("rect", {
+                        width: shape.props.w,
+                        height: shape.props.h,
+                        rx: 10,
+                        ry: 10,
+                    });
+                }
+            }
+
+            function collectNodeMeta() {
+                const meta = {};
+                nodeShapes().forEach((shape) => {
+                    let type = SHAPE_TO_NODE[shape.type];
+                    if (!shape.props.nodeId || !type) return;
+                    if (
+                        shape.type === "file-node" &&
+                        shape.props.status === "folder"
+                    ) {
+                        type = "folder";
+                    }
+                    const item = { type };
+                    if (
+                        (type === "file" || type === "folder") &&
+                        shape.props.filePath
+                    ) {
+                        item.filePath = shape.props.filePath;
+                    }
+                    meta[shape.props.nodeId] = item;
+                });
+                return meta;
+            }
+
+            function sendSelectionChanged() {
+                if (!editor) return;
+                const ids = selectedNodeShapes()
+                    .map((shape) => shape.props.nodeId)
+                    .sort();
+                const key = ids.join("|");
+                if (key === selectionKey) return;
+                selectionKey = key;
+                applySelectionGlow();
+                window.bridge.send({
+                    type: "canvasSelectionChanged",
+                    payload: { files: ids },
+                });
+                window.bridge.send({
+                    type: "selectionChanged",
+                    payload: { nodeIds: ids },
+                });
+            }
+
+            function sendNodesUpdated() {
+                if (!editor) return;
+                const payload = {
+                    nodes: nodeShapes()
+                        .map((shape) => ({
+                            id: shape.props.nodeId,
+                            x: shape.x,
+                            y: shape.y,
+                        }))
+                        .sort((a, b) => a.id.localeCompare(b.id)),
+                    nodeMeta: collectNodeMeta(),
+                    canvasSnapshot: editor.store.getSnapshot(),
+                    camera: editor.getCamera?.() || null,
+                };
+                const key = JSON.stringify(payload.canvasSnapshot);
+                if (key === workspaceKey) return;
+                workspaceKey = key;
+                window.bridge.send({ type: "nodesUpdated", payload });
+            }
+
+            function noteProps(node = {}, fallback = {}) {
+                return {
+                    nodeId: node.id || fallback.nodeId || "",
+                    content: node.content || fallback.content || "",
+                    noteColor: node.noteColor || fallback.noteColor || "yellow",
+                    w: NOTE_WIDTH,
+                    h: NOTE_HEIGHT,
+                };
+            }
+
+            function fileProps(node = {}, fallback = {}) {
+                const content = node.content || fallback.content || "";
+                const status = node.status || fallback.status || "normal";
+                const height =
+                    status === "folder"
+                        ? 96
+                        : Math.max(140, nodeHeight(content));
+                return {
+                    nodeId: node.id || fallback.nodeId || "",
+                    label: node.label || fallback.label || "Untitled",
+                    content,
+                    filePath: node.filePath || fallback.filePath || "",
+                    extensionHint:
+                        node.extensionHint ?? fallback.extensionHint ?? "",
+                    lineCount: node.lineCount ?? fallback.lineCount ?? 0,
+                    status,
+                    subtitle: node.subtitle ?? fallback.subtitle ?? "",
+                    notice: node.notice ?? fallback.notice ?? "",
+                    pinned: !!(node.pinned ?? fallback.pinned),
+                    w: status === "folder" ? 280 : WIDTH,
+                    h: status === "folder" ? 96 : height,
+                };
+            }
+
+            function upsertNode(node) {
+                if (!editor || !node?.id || !NODE_TO_SHAPE[node.type]) return;
+                const shapeType = NODE_TO_SHAPE[node.type];
+                const shape = findNodeShape(node.id);
+                const p = { x: node.x ?? 100, y: node.y ?? 100 };
+
+                const props = fileProps(node, shape?.props);
+
+                if (shape) {
+                    editor.updateShape({
+                        id: shape.id,
+                        type: shapeType,
+                        x: p.x,
+                        y: p.y,
+                        props,
+                    });
+                } else {
+                    editor.createShape({
+                        id: createShapeId(`${shapeType}_${node.id}`),
+                        type: shapeType,
+                        x: p.x,
+                        y: p.y,
+                        props,
+                    });
+                }
+                sendNodesUpdated();
+            }
+
+            function removeNode(nodeId) {
+                const shape = findNodeShape(nodeId);
+                if (!shape) return;
+                editor.deleteShapes([shape.id]);
+                sendNodesUpdated();
+            }
+
+            function removeSelectedNodes() {
+                if (!editor) return;
+                const selected = selectedNodeShapes();
+                if (!selected.length) return;
+                const nodeIds = selected
+                    .map((shape) => shape.props.nodeId)
+                    .filter(Boolean);
+                editor.deleteShapes(selected.map((shape) => shape.id));
+                sendNodesUpdated();
+                window.bridge.send({
+                    type: "deleteSelected",
+                    payload: { nodeIds },
+                });
+            }
+
+            function spaceSelection(axis) {
+                const selected = selectedNodeShapes();
+                if (selected.length < 2) return;
+                const sorted = [...selected].sort((a, b) =>
+                    axis === "horizontal" ? a.x - b.x : a.y - b.y,
+                );
+                const first = sorted[0];
+                const last = sorted[sorted.length - 1];
+                const start = axis === "horizontal" ? first.x : first.y;
+                const end = axis === "horizontal" ? last.x : last.y;
+                const step = (end - start) / (sorted.length - 1);
+                sorted.forEach((shape, index) => {
+                    editor.updateShape({
+                        id: shape.id,
+                        type: shape.type,
+                        x:
+                            axis === "horizontal"
+                                ? start + step * index
+                                : shape.x,
+                        y: axis === "vertical" ? start + step * index : shape.y,
+                        props: shape.props,
+                    });
+                });
+                sendNodesUpdated();
+                applySelectionGlow();
+            }
+
+            function highlightNodes(nodeIds) {
+                const shapes = (nodeIds || [])
+                    .map((id) => findNodeShape(id))
+                    .filter(Boolean);
+                if (!shapes.length) return;
+                editor.setSelectedShapes(shapes.map((shape) => shape.id));
+                shapes.forEach((shape) => applyNodePulse(shape.props.nodeId));
+                sendSelectionChanged();
+                const bounds = editor.getSelectionPageBounds();
+                if (bounds) editor.zoomToBounds(bounds);
+            }
+
+            function clearCanvas() {
+                const ids = editor
+                    .getCurrentPageShapes()
+                    .map((shape) => shape.id);
+                if (ids.length > 0) {
+                    editor.deleteShapes(ids);
+                }
+                selectionKey = "";
+                workspaceKey = "";
+                sendNodesUpdated();
+            }
+
+            function clearDirectoryLabels() {
+                if (!editor) return;
+                const ids = editor
+                    .getCurrentPageShapes()
+                    .filter((shape) =>
+                        String(shape.id).includes(DIR_LABEL_PREFIX),
+                    )
+                    .map((shape) => shape.id);
+                if (ids.length) {
+                    editor.deleteShapes(ids);
+                }
+            }
+
+            function setDirectoryLabels(labels) {
+                if (!editor) return;
+                clearDirectoryLabels();
+                (labels || []).forEach((item) => {
+                    const id = createShapeId(
+                        `${DIR_LABEL_PREFIX}${String(item.id || item.text || "").replace(/[^A-Za-z0-9_-]/g, "_")}`,
+                    );
+                    editor.createShape({
+                        id,
+                        type: "text",
+                        x: Number(item.x || 100),
+                        y: Number(item.y || 100),
+                        props: {
+                            text: String(item.text || ""),
+                            size: "m",
+                        },
+                    });
+                });
+            }
+
+            function removeAllArrows() {
+                if (!editor) return;
+                const arrowIds = editor
+                    .getCurrentPageShapes()
+                    .filter((shape) => shape.type === "arrow")
+                    .map((shape) => shape.id);
+                if (!arrowIds.length) return;
+                editor.deleteShapes(arrowIds);
+            }
+
+            function moveNode(nodeId, x, y) {
+                const shape = findNodeShape(nodeId);
+                if (!shape) return;
+                editor.updateShape({
+                    id: shape.id,
+                    type: shape.type,
+                    x,
+                    y,
+                    props: shape.props,
+                });
+                sendNodesUpdated();
+            }
+
+            function arrangeShapes(shapes, layout, startX, startY, gap = 240) {
+                if (!shapes.length) return;
+                const count = shapes.length;
+                const columns = Math.max(1, Math.ceil(Math.sqrt(count)));
+                shapes.forEach((shape, index) => {
+                    let x = startX;
+                    let y = startY;
+                    if (layout === "vertical") {
+                        y = startY + index * gap;
+                    } else if (layout === "grid") {
+                        const col = index % columns;
+                        const row = Math.floor(index / columns);
+                        x = startX + col * 260;
+                        y = startY + row * 200;
+                    } else {
+                        x = startX + index * gap;
+                    }
+                    editor.updateShape({
+                        id: shape.id,
+                        type: shape.type,
+                        x,
+                        y,
+                        props: shape.props,
+                    });
+                });
+                sendNodesUpdated();
+            }
+
+            function arrangeSelection(layout) {
+                const selected = selectedNodeShapes();
+                if (!selected.length) return;
+                const first = selected[0];
+                arrangeShapes(selected, layout, first.x, first.y);
+            }
+
+            function arrangeByFileType() {
+                const grouped = new Set();
+                editor
+                    .getCurrentPageShapes()
+                    .filter((shape) => shape.type === GROUP_SHAPE)
+                    .filter((shape) => !shape.props.isAuto)
+                    .forEach((shape) => {
+                        (shape.props.members || "")
+                            .split(",")
+                            .map((v) => v.trim())
+                            .filter(Boolean)
+                            .forEach((id) => grouped.add(id));
+                    });
+                const files = nodeShapes().filter(
+                    (shape) =>
+                        shape.type === "file-node" &&
+                        !grouped.has(shape.props.nodeId),
+                );
+                if (!files.length) return;
+                const byExt = new Map();
+                files.forEach((shape) => {
+                    const ext = extensionForShape(shape) || "other";
+                    if (!byExt.has(ext)) byExt.set(ext, []);
+                    byExt.get(ext).push(shape);
+                });
+                let x = 80;
+                byExt.forEach((shapes) => {
+                    arrangeShapes(shapes, "grid", x, 120);
+                    x += 360;
+                });
+                sendNodesUpdated();
+            }
+
+            function autoLayoutSmart() {
+                const grouped = new Set();
+                editor
+                    .getCurrentPageShapes()
+                    .filter((shape) => shape.type === GROUP_SHAPE)
+                    .filter((shape) => !shape.props.isAuto)
+                    .forEach((shape) => {
+                        (shape.props.members || "")
+                            .split(",")
+                            .map((v) => v.trim())
+                            .filter(Boolean)
+                            .forEach((id) => grouped.add(id));
+                    });
+                const all = nodeShapes().filter(
+                    (shape) => !grouped.has(shape.props.nodeId),
+                );
+                if (!all.length) return;
+                clearAutoGroups();
+                const groups = {
+                    file: all.filter((s) => s.type === "file-node"),
+                    task: all.filter((s) => s.type === "task-node"),
+                    output: all.filter((s) => s.type === "agent-output-node"),
+                    note: all.filter((s) => s.type === "note-node"),
+                };
+                let x = 80;
+                if (groups.file.length) {
+                    arrangeShapes(groups.file, "grid", x, 120);
+                    upsertVisualGroup(
+                        "Auto: Files",
+                        groups.file.map((s) => s.props.nodeId),
+                        "#BFDBFE",
+                        true,
+                    );
+                    x += 420;
+                }
+                if (groups.task.length) {
+                    arrangeShapes(groups.task, "vertical", x, 160, 240);
+                    upsertVisualGroup(
+                        "Auto: Tasks",
+                        groups.task.map((s) => s.props.nodeId),
+                        "#C7D2FE",
+                        true,
+                    );
+                    x += 360;
+                }
+                if (groups.output.length) {
+                    arrangeShapes(groups.output, "vertical", x, 160, 220);
+                    upsertVisualGroup(
+                        "Auto: Outputs",
+                        groups.output.map((s) => s.props.nodeId),
+                        "#BAE6FD",
+                        true,
+                    );
+                    x += 320;
+                }
+                if (groups.note.length) {
+                    arrangeShapes(groups.note, "grid", x, 120);
+                    upsertVisualGroup(
+                        "Auto: Notes",
+                        groups.note.map((s) => s.props.nodeId),
+                        "#FDE68A",
+                        true,
+                    );
+                }
+                sendNodesUpdated();
+            }
+
+            function clearAutoGroups() {
+                const autoGroups = editor
+                    .getCurrentPageShapes()
+                    .filter(
+                        (shape) =>
+                            shape.type === GROUP_SHAPE && shape.props.isAuto,
+                    )
+                    .map((shape) => shape.id);
+                if (autoGroups.length) {
+                    editor.deleteShapes(autoGroups);
+                }
+            }
+
+            function upsertVisualGroup(
+                name,
+                files,
+                color = "#BBDEFB",
+                isAuto = false,
+            ) {
+                const memberShapes = (files || [])
+                    .map((id) => findNodeShape(id))
+                    .filter(Boolean);
+                if (!memberShapes.length) return;
+                const minX = Math.min(...memberShapes.map((s) => s.x)) - 40;
+                const minY = Math.min(...memberShapes.map((s) => s.y)) - 40;
+                const maxX =
+                    Math.max(
+                        ...memberShapes.map((s) => s.x + (s.props.w || WIDTH)),
+                    ) + 40;
+                const maxY =
+                    Math.max(
+                        ...memberShapes.map(
+                            (s) =>
+                                s.y +
+                                (s.props.h ||
+                                    nodeHeight(s.props.content || "")),
+                        ),
+                    ) + 40;
+                const existing = editor
+                    .getCurrentPageShapes()
+                    .find(
+                        (shape) =>
+                            shape.type === GROUP_SHAPE &&
+                            shape.props.groupId === name,
+                    );
+                const payload = {
+                    groupId: name,
+                    label: name,
+                    color,
+                    members: (files || []).join(","),
+                    isAuto: !!isAuto,
+                    w: Math.max(180, maxX - minX),
+                    h: Math.max(120, maxY - minY),
+                };
+                if (existing) {
+                    editor.updateShape({
+                        id: existing.id,
+                        type: GROUP_SHAPE,
+                        x: minX,
+                        y: minY,
+                        props: payload,
+                    });
+                    editor.sendToBack([existing.id]);
+                } else {
+                    const id = createShapeId(
+                        `group_${name.replace(/\s+/g, "_")}`,
+                    );
+                    editor.createShape({
+                        id,
+                        type: GROUP_SHAPE,
+                        x: minX,
+                        y: minY,
+                        props: payload,
+                    });
+                    editor.sendToBack([id]);
+                }
+                sendNodesUpdated();
+            }
+
+            function removeVisualGroup(name) {
+                const existing = editor
+                    .getCurrentPageShapes()
+                    .find(
+                        (shape) =>
+                            shape.type === GROUP_SHAPE &&
+                            shape.props.groupId === name,
+                    );
+                if (!existing) return;
+                editor.deleteShapes([existing.id]);
+                sendNodesUpdated();
+            }
+
+            function groupSelected(name, color) {
+                const selected = selectedNodeShapes();
+                if (selected.length < 2) return;
+                const files = selected.map((shape) => shape.props.nodeId);
+                upsertVisualGroup(name, files, color);
+            }
+
+            function syncVisualGroups() {
+                const groups = editor
+                    ? editor
+                          .getCurrentPageShapes()
+                          .filter((shape) => shape.type === GROUP_SHAPE)
+                    : [];
+                let didUpdate = false;
+                groups.forEach((group) => {
+                    const files = (group.props.members || "")
+                        .split(",")
+                        .map((v) => v.trim())
+                        .filter(Boolean);
+                    const memberShapes = files
+                        .map((id) => findNodeShape(id))
+                        .filter(Boolean);
+                    if (!memberShapes.length) return;
+                    const minX = Math.min(...memberShapes.map((s) => s.x)) - 40;
+                    const minY = Math.min(...memberShapes.map((s) => s.y)) - 40;
+                    const maxX =
+                        Math.max(
+                            ...memberShapes.map(
+                                (s) => s.x + (s.props.w || WIDTH),
+                            ),
+                        ) + 40;
+                    const maxY =
+                        Math.max(
+                            ...memberShapes.map(
+                                (s) =>
+                                    s.y +
+                                    (s.props.h ||
+                                        nodeHeight(s.props.content || "")),
+                            ),
+                        ) + 40;
+                    const w = Math.max(180, maxX - minX);
+                    const h = Math.max(120, maxY - minY);
+                    if (
+                        group.x !== minX ||
+                        group.y !== minY ||
+                        group.props.w !== w ||
+                        group.props.h !== h
+                    ) {
+                        editor.updateShape({
+                            id: group.id,
+                            type: GROUP_SHAPE,
+                            x: minX,
+                            y: minY,
+                            props: {
+                                ...group.props,
+                                w,
+                                h,
+                            },
+                        });
+                        editor.sendToBack([group.id]);
+                        didUpdate = true;
+                    }
+                });
+                return didUpdate;
+            }
+
+            function nodeSearchText(shape) {
+                if (shape.type === "file-node") {
+                    return [
+                        shape.props.label,
+                        shape.props.filePath,
+                        shape.props.content,
+                    ]
+                        .join(" ")
+                        .toLowerCase();
+                }
+                if (shape.type === "snippet-node") {
+                    return [shape.props.label, shape.props.content]
+                        .join(" ")
+                        .toLowerCase();
+                }
+                if (shape.type === "note-node") {
+                    return (shape.props.content || "").toLowerCase();
+                }
+                if (shape.type === "agent-output-node") {
+                    return [shape.props.label, shape.props.content]
+                        .join(" ")
+                        .toLowerCase();
+                }
+                if (shape.type === "task-node") {
+                    return [shape.props.label, shape.props.content]
+                        .join(" ")
+                        .toLowerCase();
+                }
+                return "";
+            }
+
+            function applyFilterVisuals() {
+                if (!editor) return;
+                const terms = filterTerms;
+                nodeShapes().forEach((shape) => {
+                    const text = nodeSearchText(shape);
+                    const isMatch =
+                        terms.length === 0 ||
+                        terms.every((term) => text.includes(term));
+                    const root = findNodeRootEl(shape);
+                    if (root) root.style.opacity = isMatch ? "1" : "0.3";
+                });
+            }
+
+            function applyVisibilityVisuals() {
+                if (!editor) return;
+                const shapes = editor.getCurrentPageShapes();
+                const shapeById = new Map(
+                    shapes.map((shape) => [String(shape.id), shape]),
+                );
+                const visibleShapeIds = new Set(
+                    shapes
+                        .filter((shape) => isShapeVisible(shape))
+                        .map((shape) => String(shape.id)),
+                );
+
+                const selectedShapeIds = editor
+                    .getSelectedShapeIds()
+                    .map((id) => String(id));
+                const nextSelected = selectedShapeIds.filter((id) =>
+                    visibleShapeIds.has(id),
+                );
+                if (nextSelected.length !== selectedShapeIds.length) {
+                    editor.setSelectedShapes(nextSelected);
+                    sendSelectionChanged();
+                }
+
+                const container = editor.getContainer();
+                container.querySelectorAll("[data-shape-id]").forEach((el) => {
+                    const shapeId = String(
+                        el.getAttribute("data-shape-id") || "",
+                    );
+                    if (!shapeId) return;
+                    const shape =
+                        editor.getShape(shapeId) || shapeById.get(shapeId);
+                    if (!shape) return;
+                    const visibleNow = visibleShapeIds.has(shapeId);
+                    el.classList.toggle("ctx-hidden-shape", !visibleNow);
+                });
+
+                container
+                    .querySelectorAll("[data-node-root='true']")
+                    .forEach((el) => {
+                        const nodeId = String(
+                            el.getAttribute("data-node-id") || "",
+                        );
+                        if (!nodeId) return;
+                        const nodeShape = findNodeShape(nodeId);
+                        const visibleNow = nodeShape
+                            ? isShapeVisible(nodeShape)
+                            : true;
+                        el.classList.toggle("ctx-hidden-shape", !visibleNow);
+                    });
+                container
+                    .querySelectorAll("[data-node-root='true'][data-node-id]")
+                    .forEach((el) => {
+                        const nodeId = String(
+                            el.getAttribute("data-node-id") || "",
+                        );
+                        if (!nodeId) return;
+                        const nodeShape = findNodeShape(nodeId);
+                        const visibleNow = nodeShape
+                            ? isShapeVisible(nodeShape)
+                            : true;
+                        el.style.pointerEvents = visibleNow ? "" : "none";
+                    });
+            }
+
+            function applySelectionGlow() {
+                if (!editor) return;
+                const selected = new Set(
+                    selectedNodeShapes().map((shape) => shape.props.nodeId),
+                );
+                nodeShapes().forEach((shape) => {
+                    const root = findNodeRootEl(shape);
+                    if (!root) return;
+                    if (selected.has(shape.props.nodeId)) {
+                        root.classList.add("node-selected-glow");
+                    } else {
+                        root.classList.remove("node-selected-glow");
+                    }
+                });
+            }
+
+            function applyNodePulse(nodeId) {
+                const shape = findNodeShape(nodeId);
+                if (!shape) return;
+                const root = findNodeRootEl(shape);
+                if (!root) return;
+                root.classList.remove("node-pulse");
+                requestAnimationFrame(() => {
+                    root.classList.add("node-pulse");
+                    setTimeout(() => {
+                        root.classList.remove("node-pulse");
+                    }, 520);
+                });
+            }
+
+            function renameSnippet(shape, x, y) {
+                if (!menu) return;
+                menu.innerHTML = "";
+
+                const input = document.createElement("input");
+                input.type = "text";
+                input.value = shape.props.label || "Snippet";
+                input.style.width = "100%";
+                input.style.boxSizing = "border-box";
+                input.style.padding = "8px";
+                input.style.marginBottom = "6px";
+                input.style.border = "1px solid #cfd6df";
+                input.style.borderRadius = "6px";
+                input.style.fontSize = "12px";
+
+                const row = document.createElement("div");
+                row.style.display = "flex";
+                row.style.gap = "6px";
+
+                const save = document.createElement("button");
+                save.textContent = "Save";
+                save.style.flex = "1";
+                save.style.width = "auto";
+                const cancel = document.createElement("button");
+                cancel.textContent = "Cancel";
+                cancel.style.flex = "1";
+                cancel.style.width = "auto";
+
+                const commit = () => {
+                    const next = input.value.trim() || "Snippet";
+                    editor.updateShape({
+                        id: shape.id,
+                        type: "snippet-node",
+                        props: { ...shape.props, label: next },
+                    });
+                    sendNodesUpdated();
+                    hideMenu();
+                };
+
+                save.onclick = commit;
+                cancel.onclick = hideMenu;
+                input.onkeydown = (e) => {
+                    if (e.key === "Enter") commit();
+                    if (e.key === "Escape") hideMenu();
+                };
+
+                row.appendChild(save);
+                row.appendChild(cancel);
+                menu.appendChild(input);
+                menu.appendChild(row);
+                menu.style.left = `${Math.max(8, x ?? window.innerWidth / 2 - 100)}px`;
+                menu.style.top = `${Math.max(8, y ?? window.innerHeight / 2 - 20)}px`;
+                menu.style.display = "block";
+                setTimeout(() => {
+                    input.focus();
+                    input.select();
+                }, 10);
+            }
+
+            function focusNote(nodeId) {
+                setTimeout(() => {
+                    const el = document.querySelector(
+                        `[data-note-id="${nodeId}"]`,
+                    );
+                    if (!el) return;
+                    el.focus();
+                    el.selectionStart = el.value.length;
+                    el.selectionEnd = el.value.length;
+                }, 20);
+            }
+
+            function createSnippetFromText(text, x, y, title = "Snippet") {
+                const content = (text || "").trim();
+                if (!content) return;
+                upsertNode({
+                    id: newNodeId(),
+                    type: "snippet",
+                    label: title,
+                    content,
+                    x,
+                    y,
+                });
+            }
+
+            function openNodeContextMenu(event, shape) {
+                event.preventDefault();
+                event.stopPropagation();
+                if (shape.type !== "file-node") return;
+                const nodeId = shape.props.nodeId;
+                const isFolder = shape.props.status === "folder";
+                const pinned = !!shape.props.pinned;
+                const items = [];
+                if (isFolder) {
+                    items.push({
+                        label: "Open in Sidebar",
+                        action: () =>
+                            sendContextAction("openFolderInSidebar", {
+                                relativePath: shape.props.filePath,
+                            }),
+                    });
+                } else {
+                    items.push({
+                        label: "Open in Editor",
+                        action: () =>
+                            sendContextAction("openFile", { id: nodeId }),
+                    });
+                    items.push({
+                        label: "Copy File Path",
+                        action: () =>
+                            sendContextAction("copyFilePath", {
+                                id: nodeId,
+                                filePath: shape.props.filePath,
+                            }),
+                    });
+                    items.push({
+                        label: "Refresh Content",
+                        action: () =>
+                            sendContextAction("refreshFile", {
+                                id: nodeId,
+                            }),
+                    });
+                }
+                items.push({
+                    label: pinned
+                        ? "Unpin from Context"
+                        : "Pin to Agent Context",
+                    action: () =>
+                        sendContextAction(
+                            pinned ? "unpinFromContext" : "pinToContext",
+                            { id: nodeId },
+                        ),
+                });
+                items.push({
+                    label: "Remove",
+                    action: () => removeNode(nodeId),
+                });
+                showMenu(event.clientX, event.clientY, items);
+            }
+
+            function isTextInputTarget(target) {
+                const tag = target?.tagName;
+                return (
+                    tag === "TEXTAREA" ||
+                    tag === "INPUT" ||
+                    target?.isContentEditable
+                );
+            }
+
+            function installListeners() {
+                if (listenersInstalled || !editor) return;
+                listenersInstalled = true;
+                menu = document.getElementById("ctx-menu");
+                const flushAfterInteraction = () => {
+                    sendSelectionChanged();
+                    applyVisibilityVisuals();
+                    applyFilterVisuals();
+                    applySelectionGlow();
+                    const groupsChanged = syncVisualGroups();
+                    if (groupsChanged) sendNodesUpdated();
+                };
+                menu.addEventListener("click", (event) =>
+                    event.stopPropagation(),
+                );
+                menu.addEventListener("mousedown", (event) =>
+                    event.stopPropagation(),
+                );
+
+                document.addEventListener("click", hideMenu);
+                document.addEventListener("keydown", (event) => {
+                    if (event.key === "Escape") hideMenu();
+                    if (event.key === "Backspace" || event.key === "Delete") {
+                        if (isTextInputTarget(event.target)) return;
+                        const hasSelection = selectedNodeShapes().length > 0;
+                        if (!hasSelection) return;
+                        event.preventDefault();
+                        event.stopPropagation();
+                        removeSelectedNodes();
+                    }
+                });
+                document.addEventListener(
+                    "keyup",
+                    () => {
+                        flushAfterInteraction();
+                    },
+                    true,
+                );
+                document.addEventListener("scroll", hideMenu, true);
+
+                editor.getContainer().addEventListener(
+                    "contextmenu",
+                    (event) => {
+                        const pointed = nodeShapeFromTarget(event.target);
+                        const selected = editor
+                            .getSelectedShapes()
+                            .find((shape) => NODE_SHAPES.includes(shape.type));
+                        const shape = pointed || selected;
+                        if (!shape) {
+                            hideMenu();
+                            return;
+                        }
+                        openNodeContextMenu(event, shape);
+                    },
+                    true,
+                );
+
+                editor.getContainer().addEventListener(
+                    "pointerup",
+                    () => {
+                        flushAfterInteraction();
+                    },
+                    true,
+                );
+
+                editor.getContainer().addEventListener("dblclick", (event) => {
+                    const shape = nodeShapeFromTarget(event.target);
+                    if (!shape || shape.type !== "file-node") return;
+                    if (shape.props.status === "folder") {
+                        sendContextAction("openFolderInSidebar", {
+                            relativePath: shape.props.filePath,
+                        });
+                        return;
+                    }
+                    sendContextAction("openFile", {
+                        id: shape.props.nodeId,
+                        filePath: shape.props.filePath,
+                    });
+                });
+
+                setInterval(() => {
+                    sendSelectionChanged();
+                }, 200);
+                flushAfterInteraction();
+            }
+
+            window.bridge = {
+                receive(message) {
+                    const type = message?.type;
+                    const payload = message?.payload || {};
+
+                    if (type === "loadWorkspace") {
+                        if (payload.canvasSnapshot) {
+                            editor.store.loadSnapshot(payload.canvasSnapshot);
+                            sendNodesUpdated();
+                        }
+                    }
+                    if (type === "clearCanvas") clearCanvas();
+                    if (type === "addNode") upsertNode(payload);
+                    if (type === "requestDispatchTask") {
+                        const selectedNodes = selectedNodeContexts();
+                        window.bridge.send({
+                            type: "dispatchTask",
+                            payload: {
+                                prompt: payload.prompt || "",
+                                selectedNodeIds: selectedNodes.map(
+                                    (node) => node.id,
+                                ),
+                                selectedNodes,
+                            },
+                        });
+                    }
+                    if (type === "updateNodeContent") {
+                        const shape = findNodeShape(payload.id);
+                        if (!shape) return;
+                        let props = { ...shape.props };
+                        if ("content" in payload)
+                            props.content = payload.content || "";
+                        if ("label" in payload)
+                            props.label = payload.label || props.label;
+                        if ("filePath" in payload)
+                            props.filePath = payload.filePath || "";
+                        if ("extensionHint" in payload)
+                            props.extensionHint = payload.extensionHint || "";
+                        if ("lineCount" in payload)
+                            props.lineCount = payload.lineCount || 0;
+                        if ("status" in payload)
+                            props.status = payload.status || "normal";
+                        if ("subtitle" in payload)
+                            props.subtitle = payload.subtitle || "";
+                        if ("notice" in payload)
+                            props.notice = payload.notice || "";
+                        if ("pinned" in payload)
+                            props.pinned = !!payload.pinned;
+                        props = fileProps(
+                            {
+                                id: props.nodeId,
+                                label: props.label,
+                                content: props.content,
+                                filePath: props.filePath,
+                                extensionHint: props.extensionHint,
+                                lineCount: props.lineCount,
+                                status: props.status,
+                                subtitle: props.subtitle,
+                                notice: props.notice,
+                                pinned: props.pinned,
+                            },
+                            props,
+                        );
+                        editor.updateShape({
+                            id: shape.id,
+                            type: shape.type,
+                            props,
+                        });
+                        sendNodesUpdated();
+                    }
+                    if (type === "animateNode") applyNodePulse(payload.id);
+                    if (type === "filterNodes") {
+                        filterTerms = (payload.query || "")
+                            .toLowerCase()
+                            .trim()
+                            .split(/\s+/)
+                            .filter(Boolean);
+                        applyFilterVisuals();
+                    }
+                    if (type === "setVisibility") {
+                        if ("files" in payload)
+                            visibility.files = !!payload.files;
+                        if ("notes" in payload)
+                            visibility.notes = !!payload.notes;
+                        if ("agentOutputs" in payload)
+                            visibility.agentOutputs = !!payload.agentOutputs;
+                        applyVisibilityVisuals();
+                    }
+                    if (type === "setPinnedContext") {
+                        const pinned = new Set(payload.files || []);
+                        nodeShapes().forEach((shape) => {
+                            const next = !!pinned.has(shape.props.nodeId);
+                            if (!!shape.props.pinned === next) return;
+                            editor.updateShape({
+                                id: shape.id,
+                                type: shape.type,
+                                props: {
+                                    ...shape.props,
+                                    pinned: next,
+                                },
+                            });
+                        });
+                        applySelectionGlow();
+                    }
+                    if (type === "setDirectoryLabels") {
+                        setDirectoryLabels(payload.labels || []);
+                    }
+                    if (type === "removeNode") removeNode(payload.id);
+                    if (type === "highlightNodes")
+                        highlightNodes(payload.nodeIds || []);
+                    if (type === "undo") {
+                        editor.undo();
+                        sendNodesUpdated();
+                    }
+                    if (type === "redo") {
+                        editor.redo();
+                        sendNodesUpdated();
+                    }
+                    if (type === "spaceSelection") {
+                        spaceSelection(
+                            payload.axis === "vertical"
+                                ? "vertical"
+                                : "horizontal",
+                        );
+                    }
+                    if (type === "moveNode") {
+                        moveNode(payload.id, payload.x || 0, payload.y || 0);
+                    }
+                    if (type === "arrangeSelection") {
+                        arrangeSelection(payload.layout || "horizontal");
+                    }
+                    if (type === "arrangeByFileType") {
+                        arrangeByFileType();
+                    }
+                    if (type === "autoLayoutSmart") {
+                        autoLayoutSmart();
+                    }
+                    if (type === "groupSelected") {
+                        groupSelected(payload.name || "Group", payload.color);
+                    }
+                    if (type === "upsertVisualGroup") {
+                        upsertVisualGroup(
+                            payload.name || "Group",
+                            payload.files || [],
+                            payload.color || "#BBDEFB",
+                            !!payload.isAuto,
+                        );
+                    }
+                    if (type === "removeVisualGroup") {
+                        removeVisualGroup(payload.name || "");
+                    }
+                },
+                send(message) {
+                    const handler = window.webkit?.messageHandlers?.bridge;
+                    if (handler) handler.postMessage(message);
+                },
+            };
+
+            function App() {
+                const [forceDarkMode, setForceDarkMode] =
+                    React.useState(prefersDarkMode());
+                React.useEffect(() => {
+                    if (!window.matchMedia) return undefined;
+                    const media = window.matchMedia(
+                        "(prefers-color-scheme: dark)",
+                    );
+                    const handler = () => setForceDarkMode(media.matches);
+                    handler();
+                    if (media.addEventListener) {
+                        media.addEventListener("change", handler);
+                        return () =>
+                            media.removeEventListener("change", handler);
+                    }
+                    media.addListener(handler);
+                    return () => media.removeListener(handler);
+                }, []);
+
+                return React.createElement(Tldraw, {
+                    shapeUtils: [FileNodeUtil],
+                    onMount: (mountedEditor) => {
+                        editor = mountedEditor;
+                        installListeners();
+                        window.bridge.send({ type: "ready", payload: {} });
+                    },
+                    components: {
+                        MainMenu: null,
+                        ContextMenu: null,
+                        Minimap: null,
+                        NavigationPanel: null,
+                        HelpMenu: null,
+                        ActionsMenu: null,
+                        ZoomMenu: null,
+                        StylePanel: null,
+                        PageMenu: null,
+                    },
+                    forceDarkMode,
+                });
+            }
+
+            createRoot(document.getElementById("app")).render(
+                React.createElement(App),
+            );
+        </script>
+    </body>
+</html>
