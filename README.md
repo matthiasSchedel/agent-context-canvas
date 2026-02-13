@@ -1,30 +1,67 @@
 # Agent Context Canvas
 
-Agent Context Canvas is a native macOS workspace for coding with AI where files, canvas, and conversations stay connected.
+[![Swift](https://img.shields.io/badge/Swift-5.10-orange.svg)](https://swift.org)
+[![Platform](https://img.shields.io/badge/platform-macOS%2014%2B-lightgrey.svg)](https://www.apple.com/macos/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![Issues](https://img.shields.io/github/issues/matthiasSchedel/agent-context-canvas)](https://github.com/matthiasSchedel/agent-context-canvas/issues)
+[![Last Commit](https://img.shields.io/github/last-commit/matthiasSchedel/agent-context-canvas)](https://github.com/matthiasSchedel/agent-context-canvas/commits/master)
+[![Stars](https://img.shields.io/github/stars/matthiasSchedel/agent-context-canvas?style=social)](https://github.com/matthiasSchedel/agent-context-canvas/stargazers)
 
-## Why This Project Exists
+Native macOS workspace for coding with AI where files, canvas, and conversations stay connected.
 
-Traditional AI chat windows lose context as soon as your codebase grows. Agent Context Canvas keeps context explicit and local:
+## Why This Exists
 
-- Spatial file canvas: map important project files visually and work from that map.
-- Persistent agent conversations: keep threads in your project, not in disposable tabs.
-- File-first workflow: open, edit, and review code with real project files as the source of truth.
-- Native performance: Swift + AppKit + WKWebView (tldraw canvas bridge).
+Traditional chat UIs lose context as codebases grow. Agent Context Canvas keeps context explicit and file-backed:
 
-## Core Experience
+- Visual file canvas with persisted layout.
+- Project-local agent conversations and outputs.
+- File-first editing and review workflows.
+- Native performance with Swift, AppKit, and WKWebView.
 
-- Open any project directory.
-- See files on the canvas with previews and persisted layout.
-- Select files on canvas to feed live context into agent requests.
-- Chat with agents in the right sidebar with history and continuity.
-- Open and edit files in Monaco-backed editor tabs.
+## Features
 
-## Tech Stack
+- Open any project directory and map key files on a canvas.
+- Select canvas files to feed live context into agent prompts.
+- Chat with agents in a persistent sidebar.
+- Edit files in Monaco-backed editor tabs.
+- Save notes/tasks/outputs directly inside `.canvas/`.
+- Run task-style workflows and chain results.
 
-- Swift / AppKit
-- WKWebView bridge to a tldraw-based canvas
-- Monaco editor integration
-- File watching + project-local `.canvas/` state
+## Quickstart
+
+### Prerequisites
+
+- macOS 14+
+- Xcode 15+
+- Optional for agent execution: Codex CLI
+
+```bash
+npm install -g @openai/codex
+```
+
+### Build
+
+```bash
+make build
+```
+
+### Run
+
+```bash
+make run
+```
+
+### Test
+
+```bash
+make test
+```
+
+### Package DMG
+
+```bash
+make dmg
+```
 
 ## Repository Layout
 
@@ -39,51 +76,26 @@ Traditional AI chat windows lose context as soon as your codebase grows. Agent C
 └── Makefile
 ```
 
-## Quick Start
+## Project Status
 
-### Prerequisites
+Active development focused on:
 
-- macOS
-- Xcode 15+
-- Optional for agent execution: Codex CLI (`npm install -g @openai/codex`)
+- clean files-only canvas workflows
+- reliable canvas-to-agent context transfer
+- robust end-to-end open/edit/chat/save flows
 
-### Build
+## Roadmap
 
-```bash
-make build
-```
-
-### Run
-
-```bash
-make run
-```
-
-### Tests
-
-```bash
-make test
-```
-
-### Package DMG
-
-```bash
-make dmg
-```
-
-## Current Status
-
-The project is under active iteration with a strong focus on:
-
-- files-only canvas clarity
-- reliable context handoff from canvas to agent execution
-- clean agent sidebar workflow and history
-- end-to-end stability across open, edit, chat, and save flows
+- Better task dependency visualization on canvas.
+- Safer multi-file edit previews before apply.
+- Improved onboarding and first-run templates.
 
 ## Contributing
 
-1. Create a branch.
-2. Keep changes focused and file-backed.
-3. Run relevant checks (`make test`).
-4. Open a PR with verification steps.
+Contributions are welcome. Start with `CONTRIBUTING.md` for local setup and PR expectations.
 
+## Community Standards
+
+- Code of Conduct: `CODE_OF_CONDUCT.md`
+- Security reporting: `SECURITY.md`
+- License: `LICENSE`

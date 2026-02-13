@@ -47,10 +47,17 @@ run:
 	$(OPEN) "$$APP_PATH"
 
 test:
-	@if xcodebuild -list -project "$(PROJECT)" | grep -qE 'Tests|UITests'; then \
+	@if [ -f "ContextCanvas/Package.swift" ]; then \
+		cd ContextCanvas && \
+		mkdir -p .home .build/ModuleCache && \
+		HOME=$$(pwd)/.home \
+		CLANG_MODULE_CACHE_PATH=$$(pwd)/.build/ModuleCache \
+		SWIFTPM_MODULECACHE_OVERRIDE=$$(pwd)/.build/ModuleCache \
+		swift test --disable-sandbox; \
+	elif xcodebuild -list -project "$(PROJECT)" | grep -qE 'Tests|UITests'; then \
 		$(XCODEBUILD) test; \
 	else \
-		echo "No test target found in $(PROJECT); skipping."; \
+		echo "No integration test harness found; skipping."; \
 	fi
 
 dmg:

@@ -57,6 +57,15 @@ private struct AgentConversation: Codable, Identifiable, Hashable {
     var changedFiles: [String]?
 }
 
+private let agentCancelCurrentToken = "[Cancel current]"
+
+private func splitAgentCancelToken(in text: String) -> (before: String, after: String)? {
+    guard let range = text.range(of: agentCancelCurrentToken) else { return nil }
+    let before = text[..<range.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+    let after = text[range.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+    return (String(before), String(after))
+}
+
 private struct StoredProjectTabState: Codable {
     var lastOpenedFiles: [String]?
     var lastActiveTab: String?
@@ -500,7 +509,7 @@ private final class WorkspaceTabsController: ObservableObject {
                 AgentChatMessage(
                     id: UUID().uuidString,
                     role: "agent",
-                    content: "Agent is busy. [Cancel current] or wait.",
+                    content: "Agent is busy. \(agentCancelCurrentToken) or wait.",
                     timestamp: Date()
                 )
             )
@@ -513,7 +522,7 @@ private final class WorkspaceTabsController: ObservableObject {
                 AgentChatMessage(
                     id: UUID().uuidString,
                     role: "agent",
-                    content: "Agent is busy. [Cancel current] or wait.",
+                    content: "Agent is busy. \(agentCancelCurrentToken) or wait.",
                     timestamp: Date()
                 )
             )
@@ -2589,9 +2598,7 @@ private struct AgentChatTabView: View {
             Text("\(message.role.capitalized) · \(timeLabel(message.timestamp))")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.secondary)
-            Text(message.content)
-                .font(.system(size: 12))
-                .textSelection(.enabled)
+            agentMessageContent(message.content)
             if message.role == "agent" {
                 let refs = lineReferences(
                     in: message.content, contextFiles: conversation.contextFiles)
@@ -2612,6 +2619,30 @@ private struct AgentChatTabView: View {
                     message.role == "user"
                         ? Color.accentColor.opacity(0.16) : Color(nsColor: .controlBackgroundColor))
         )
+    }
+
+    @ViewBuilder
+    private func agentMessageContent(_ content: String) -> some View {
+        if let tokenized = splitAgentCancelToken(in: content) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                if !tokenized.before.isEmpty {
+                    Text(tokenized.before)
+                }
+                Button("Cancel current") {
+                    workspace.cancelRunningConversation()
+                }
+                .buttonStyle(.link)
+                .font(.system(size: 12))
+                if !tokenized.after.isEmpty {
+                    Text(tokenized.after)
+                }
+            }
+            .font(.system(size: 12))
+        } else {
+            Text(content)
+                .font(.system(size: 12))
+                .textSelection(.enabled)
+        }
     }
 
     private func timeLabel(_ date: Date) -> String {
@@ -3145,9 +3176,7 @@ private struct AgentSidebarView: View {
             Text("\(message.role.capitalized) · \(timestampLabel(message.timestamp))")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.secondary)
-            Text(message.content)
-                .font(.system(size: 12))
-                .textSelection(.enabled)
+            agentMessageContent(message.content)
             if message.role == "agent" {
                 let refs = messageReferences(in: message.content, conversation: conversation)
                 ForEach(Array(refs), id: \.self) { ref in
@@ -3170,6 +3199,30 @@ private struct AgentSidebarView: View {
                         : Color(nsColor: .controlBackgroundColor)
                 )
         )
+    }
+
+    @ViewBuilder
+    private func agentMessageContent(_ content: String) -> some View {
+        if let tokenized = splitAgentCancelToken(in: content) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                if !tokenized.before.isEmpty {
+                    Text(tokenized.before)
+                }
+                Button("Cancel current") {
+                    workspace.cancelRunningConversation()
+                }
+                .buttonStyle(.link)
+                .font(.system(size: 12))
+                if !tokenized.after.isEmpty {
+                    Text(tokenized.after)
+                }
+            }
+            .font(.system(size: 12))
+        } else {
+            Text(content)
+                .font(.system(size: 12))
+                .textSelection(.enabled)
+        }
     }
 
     private func addFiles(to conversationId: String) {
